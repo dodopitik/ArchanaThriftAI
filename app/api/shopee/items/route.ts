@@ -56,14 +56,18 @@ export async function POST(request: Request) {
     }
     const items = await sandboxClient(config).items(shop, pair.access);
     const synced = new Date().toISOString();
-    const { error: wipeError } = await db.from("marketplace_listings").delete()
-      .eq("workspace_id", owner).eq("account_id", account.id);
-    if (wipeError) throw new ShopeeFailure("unavailable");
+    // Refresh in place: upsert keeps existing listing IDs (and their confirmed mappings)
+    // stable. Only listings no longer present are removed; their mappings cascade by design.
     if (items.length) {
       const rows = items.map((item) => ({ workspace_id: owner, account_id: account.id, ...item, synced_at: synced }));
       const { error: saveError } = await db.from("marketplace_listings").upsert(rows, { onConflict: "account_id,item_id" });
       if (saveError) throw new ShopeeFailure("unavailable");
     }
+    const live = items.map((i) => i.item_id);
+    const stale = db.from("marketplace_listings").delete().eq("workspace_id", owner).eq("account_id", account.id);
+    const query = live.length ? stale.not("item_id", "in", `(${live.join(",")})`) : stale;
+    const { error: deleteError } = await query;
+    if (deleteError) throw new ShopeeFailure("unavailable");
     imported = items.length;
   } catch (e) {
     outcome = e instanceof ShopeeFailure ? e.category : "unavailable";

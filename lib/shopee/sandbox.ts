@@ -7,7 +7,10 @@ const REFRESH = "/api/v2/auth/access_token/get";
 const SHOP = "/api/v2/shop/get_shop_info";
 const ITEM_LIST = "/api/v2/product/get_item_list";
 const ITEM_BASE = "/api/v2/product/get_item_base_info";
+const ORDER_LIST = "/api/v2/order/get_order_list";
+const ORDER_DETAIL = "/api/v2/order/get_order_detail";
 const ITEMS_PAGE_MAX = 100;
+const ORDERS_PAGE_MAX = 100;
 
 export function sandboxConfig(env: NodeJS.Dict<string> = process.env) {
   const id = Number(env.SHOPEE_PARTNER_ID);
@@ -156,6 +159,54 @@ export function sandboxClient(config: Config, send: typeof fetch = fetch) {
         }
       }
       return details;
+    },
+    async orders(shop: string, access: string, timeFrom: number, timeTo: number) {
+      if (!validShop(shop)) throw new ShopeeFailure("authorization");
+      const all: Array<{ order_sn: string; order_status: string | null }> = [];
+      for (let cursor = "", guard = 0; guard < ORDERS_PAGE_MAX; guard++) {
+        const params = new URLSearchParams({ time_range_type: "create_time", time_from: String(timeFrom), time_to: String(timeTo),
+          page_size: "50", ...(cursor ? { cursor } : {}) });
+        const list = await call(`${ORDER_LIST}?${params}`, undefined, access, shop);
+        const response = list.response;
+        if (!response || typeof response !== "object" || !Array.isArray(response.order_list)) throw new ShopeeFailure("invalid_response");
+        for (const entry of response.order_list as Array<Record<string, unknown>>) {
+          const sn = entry.order_sn;
+          if (typeof sn !== "string" || !sn) throw new ShopeeFailure("invalid_response");
+          all.push({ order_sn: sn, order_status: typeof entry.order_status === "string" ? entry.order_status : null });
+        }
+        if (response.more !== true || !response.order_list.length) break;
+        cursor = typeof response.next_cursor === "string" ? response.next_cursor : "";
+        if (!cursor) break;
+      }
+      return all;
+    },
+    async orderDetail(shop: string, access: string, orderSn: string) {
+      if (!validShop(shop)) throw new ShopeeFailure("authorization");
+      const params = new URLSearchParams({ order_sn_list: orderSn, response_optional_fields: "item_list,total_amount,currency,buyer_username,pay_time,order_status" });
+      const result = await call(`${ORDER_DETAIL}?${params}`, undefined, access, shop);
+      const response = result.response;
+      if (!response || typeof response !== "object" || !Array.isArray(response.order_list) || response.order_list.length !== 1) {
+        throw new ShopeeFailure("invalid_response");
+      }
+      const order = response.order_list[0] as Record<string, unknown>;
+      if (typeof order.order_sn !== "string" || !order.order_sn) throw new ShopeeFailure("invalid_response");
+      const items = Array.isArray(order.item_list) ? order.item_list as Array<Record<string, unknown>> : [];
+      return {
+        order_sn: order.order_sn,
+        order_status: typeof order.order_status === "string" ? order.order_status : null,
+        total_amount: Number.isFinite(Number(order.total_amount)) ? Number(order.total_amount) : null,
+        currency: typeof order.currency === "string" ? order.currency : null,
+        buyer_username: typeof order.buyer_username === "string" ? order.buyer_username : null,
+        pay_time: Number.isFinite(Number(order.pay_time)) ? new Date(Number(order.pay_time) * 1000).toISOString() : null,
+        items: items.map((item) => ({
+          item_id: typeof item.item_id !== "undefined" && Number.isSafeInteger(Number(item.item_id)) ? String(item.item_id) : null,
+          model_id: typeof item.model_id !== "undefined" && Number.isSafeInteger(Number(item.model_id)) ? String(item.model_id) : null,
+          item_name: typeof item.item_name === "string" ? item.item_name : null,
+          model_sku: typeof item.model_sku === "string" ? item.model_sku : null,
+          quantity: Number.isInteger(Number(item.quantity)) && Number(item.quantity) > 0 ? Number(item.quantity) : 1,
+          price: Number.isFinite(Number(item.model_discounted_price ?? item.model_original_price)) ? Number(item.model_discounted_price ?? item.model_original_price) : null,
+        })),
+      };
     },
   };
 }

@@ -12,6 +12,9 @@ type Candidate = { inventory: { id: string; name: string | null; price: number |
   signals: Array<{ name: string; weight: number; score: number }> };
 type Unmapped = { listing: { id: string; item_id: string; item_name: string | null; item_sku: string | null; price: number | null };
   candidates: Candidate[] };
+type OrderItem = { item_id: string | null; item_name: string | null; model_sku: string | null; quantity: number; price: number | null };
+type Order = { id: string; order_sn: string; order_status: string | null; total_amount: number | null;
+  currency: string | null; buyer_username: string | null; pay_time: string | null; synced_at: string; items: OrderItem[] };
 
 const labels: Record<string, string> = { authorized: "Menunggu pemeriksaan", healthy: "Terhubung", permission: "Izin ditolak",
   limited: "Batas API tercapai", unavailable: "Layanan belum tersedia", authorization: "Perlu otorisasi ulang", invalid_response: "Respons API tidak valid" };
@@ -51,17 +54,19 @@ export default function MarketplacePanel() {
   const [listings, setListings] = useState<Listing[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [unmapped, setUnmapped] = useState<Unmapped[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const load = useCallback(async () => {
     if (!isSupabaseConfigured) return;
-    await Promise.all([api("connection"), api("overview"), api("items"), api("mapping")]).then(([conn, ov, it, mp]) => {
+    await Promise.all([api("connection"), api("overview"), api("items"), api("mapping"), api("orders")]).then(([conn, ov, it, mp, ord]) => {
       setMessage("");
       setConfigured(conn.configured);
       setAccounts(conn.accounts || []);
       setOverview(ov);
       setListings(it.listings || []);
       setUnmapped(mp.unmapped || []);
+      setOrders(ord.orders || []);
       if (new URLSearchParams(location.search).get("shopee_return") === "failed") setMessage("Otorisasi belum berhasil. Hubungkan kembali toko sandbox.");
     }, (e: unknown) => {
       setMessage(e instanceof Error ? e.message : "Gagal memuat data marketplace.");
@@ -92,6 +97,17 @@ export default function MarketplacePanel() {
       setMessage(`Impor selesai: ${result.imported} produk tersimpan.`);
       await load();
     } catch (e) { setMessage(e instanceof Error ? e.message : "Impor produk gagal."); }
+    finally { setPending(false); }
+  }
+
+  async function importOrders(id: string) {
+    setPending(true);
+    setMessage("");
+    try {
+      const result = await api("orders", "POST", { id });
+      setMessage(`Impor order selesai: ${result.imported} order tersimpan.`);
+      await load();
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Impor order gagal."); }
     finally { setPending(false); }
   }
 
@@ -139,6 +155,7 @@ export default function MarketplacePanel() {
           </div>
           <div className="flex gap-2">
             <button type="button" className={ghost} disabled={pending} onClick={() => void importProducts(a.id)}>Impor produk</button>
+            <button type="button" className={ghost} disabled={pending} onClick={() => void importOrders(a.id)}>Impor order</button>
             <button type="button" className={button} disabled={pending} onClick={() => void act(a.id)}>Periksa koneksi</button>
           </div>
         </div>)}
@@ -202,6 +219,28 @@ export default function MarketplacePanel() {
               ) : <p className="mt-2 text-sm text-slate-500">Tidak ada kandidat inventory yang cocok.</p>}
             </div>
           ))}
+        </div>
+      </>}
+
+      {configured && orders.length > 0 && <>
+        <h3 className="mt-6 font-semibold">Order Shopee ({orders.length})</h3>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead><tr className="border-b dark:border-slate-700">
+              <th className="py-2 pr-3">Order SN</th><th className="py-2 pr-3">Pembeli</th><th className="py-2 pr-3">Status</th>
+              <th className="py-2 pr-3">Item</th><th className="py-2 pr-3">Total</th><th className="py-2 pr-3">Sinkron</th>
+            </tr></thead>
+            <tbody>
+              {orders.map(o => <tr key={o.id} className="border-b last:border-0 dark:border-slate-700">
+                <td className="py-2 pr-3 font-mono text-xs">{o.order_sn}</td>
+                <td className="py-2 pr-3">{o.buyer_username || "—"}</td>
+                <td className="py-2 pr-3">{o.order_status || "—"}</td>
+                <td className="py-2 pr-3">{o.items.reduce((n, i) => n + i.quantity, 0)}</td>
+                <td className="py-2 pr-3">{rupiah(o.total_amount, o.currency)}</td>
+                <td className="py-2 pr-3 text-xs text-slate-500">{new Date(o.synced_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}</td>
+              </tr>)}
+            </tbody>
+          </table>
         </div>
       </>}
 
