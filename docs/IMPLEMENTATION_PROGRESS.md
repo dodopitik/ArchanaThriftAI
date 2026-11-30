@@ -12,6 +12,10 @@
 
 GET hats dan expenses membaca per halaman dengan cursor UUID serta filter workspace pada setiap request. Data dikembalikan dalam urutan tanggal semula. Kegagalan di tengah pemuatan dilaporkan sebagai error. Regresi memakai 1.200 baris sintetis dan batas API tiruan 113 baris untuk menguji kondisi yang dapat memotong laporan lama. Rumus penjualan, HPP dan pembagian hasil tetap menggunakan implementasi existing.
 
+## P1 · Shopee sandbox
+
+Klien HMAC, pertukaran code, refresh dengan penguncian, penyimpanan token terenkripsi, callback satu kali, halaman penghubungan owner, pemeriksaan shop info, cooldown dan log hasil sudah tersedia di branch development. Host dan parameter diambil dari dokumentasi resmi yang dirender di browser. Tes lokal memakai data sintetis, API tiruan dan PostgreSQL dalam memori. Migrasi aditif hanya diuji di memori. Uji end-to-end dengan akun/toko sandbox, paginasi produk dan aktivasi integrasi lanjutan masih menunggu staging. Lihat [panduan Shopee](SHOPEE_SANDBOX.md).
+
 ## Prasyarat lingkungan
 
 Supabase staging harus memiliki origin dan kunci sendiri. Untuk Shopee gunakan Test Partner ID 1256513, Test Partner Key, toko uji, kunci enkripsi khusus staging dan URL callback HTTPS staging yang telah didaftarkan. Redirect dalam brief mengarah ke domain produksi. Untuk Hermes dibutuhkan VPS, gateway privat, model dan token server-to-server. Status operasional integrasi tersebut belum teruji.

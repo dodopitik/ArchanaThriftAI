@@ -46,9 +46,10 @@ import {
 } from "lucide-react";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { createStockReport } from "@/lib/stock-report";
+import MarketplacePanel from "./marketplace-panel";
 
 type HatStatus = "AVAILABLE" | "SOLD";
-type ViewKey = "dashboard" | "add" | "stock" | "users" | "reports" | "finance" | "config";
+type ViewKey = "dashboard" | "add" | "stock" | "users" | "reports" | "finance" | "config" | "marketplace";
 type StockView = "list" | "grid2" | "grid4";
 type ManagedUserStatus = "ACTIVE" | "INACTIVE";
 
@@ -1054,6 +1055,9 @@ export default function ThriftHatInventoryApp() {
     return stored === null ? window.matchMedia("(prefers-color-scheme: dark)").matches : stored === "true";
   });
   const [activeView, setActiveView] = useState<ViewKey>("dashboard");
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("shopee_return")) queueMicrotask(() => setActiveView("marketplace"));
+  }, []);
   const [mobileNavVisible, setMobileNavVisible] = useState(true);
   const [stockView, setStockView] = useState<StockView>("grid2");
   const [hats, setHats] = useState<Hat[]>(initialHats);
@@ -3176,6 +3180,7 @@ export default function ThriftHatInventoryApp() {
     { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { key: "add", label: "Topi Masuk", icon: PackagePlus },
     { key: "stock", label: "Stok", icon: Boxes },
+    { key: "marketplace", label: "Marketplace", icon: Tag },
     { key: "finance", label: "Keuangan", icon: Landmark },
     ...(canManageUserMenu ? [{ key: "users" as ViewKey, label: "User", icon: Users }] : []),
     { key: "reports", label: "Laporan", icon: BarChart3 },
@@ -3363,6 +3368,7 @@ export default function ThriftHatInventoryApp() {
             </>
           )}
 
+          {activeView === "marketplace" && <MarketplacePanel />}
           {activeView === "add" && (
             <Panel className="p-4 sm:p-5">
               <SectionHeader icon={ImagePlus} title="Catat Topi Masuk" description="Tambahkan satu item atau paste daftar item secara massal." />
