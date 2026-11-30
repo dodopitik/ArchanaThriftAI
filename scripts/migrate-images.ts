@@ -1,27 +1,14 @@
-import { readFileSync } from "fs";
-import { resolve } from "path";
 import { createClient } from "@supabase/supabase-js";
 import sharp from "sharp";
+import { assertStagingEnvironment } from "../lib/staging-environment";
 
-const envPath = resolve(import.meta.dirname, "..", ".env.local");
-try {
-  const envContent = readFileSync(envPath, "utf-8");
-  for (const line of envContent.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eqIndex = trimmed.indexOf("=");
-    if (eqIndex === -1) continue;
-    const key = trimmed.slice(0, eqIndex).trim();
-    const value = trimmed.slice(eqIndex + 1).trim();
-    if (!process.env[key]) process.env[key] = value;
-  }
-} catch {}
+assertStagingEnvironment(process.env);
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 if (!supabaseUrl || !serviceRoleKey) {
-  console.error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local");
+  console.error("Isi environment staging secara eksplisit untuk memeriksa foto.");
   process.exit(1);
 }
 
@@ -30,7 +17,7 @@ const admin = createClient(supabaseUrl, serviceRoleKey, {
 });
 
 const BUCKET = "product-images";
-const DRY_RUN = process.argv.includes("--dry-run");
+const DRY_RUN = !process.argv.includes("--apply") || process.argv.includes("--dry-run");
 const BATCH_SIZE = 20;
 
 function sleep(ms: number) {
