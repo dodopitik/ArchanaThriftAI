@@ -8,6 +8,10 @@ type Listing = { id: string; account_id: string; item_id: string; item_name: str
   item_status: string; price: number | null; currency: string | null; stock: number | null; synced_at: string };
 type Overview = { connectedStores: number; healthyStores: number; totalListings: number; activeListings: number;
   inactiveListings: number; unmappedProducts: number; apiLogCount: number; lastSyncAt: string | null; revenue: null; fees: null };
+type Candidate = { inventory: { id: string; name: string | null; price: number | null }; confidence: number;
+  signals: Array<{ name: string; weight: number; score: number }> };
+type Unmapped = { listing: { id: string; item_id: string; item_name: string | null; item_sku: string | null; price: number | null };
+  candidates: Candidate[] };
 
 const labels: Record<string, string> = { authorized: "Menunggu pemeriksaan", healthy: "Terhubung", permission: "Izin ditolak",
   limited: "Batas API tercapai", unavailable: "Layanan belum tersedia", authorization: "Perlu otorisasi ulang", invalid_response: "Respons API tidak valid" };
@@ -46,16 +50,18 @@ export default function MarketplacePanel() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [listings, setListings] = useState<Listing[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [unmapped, setUnmapped] = useState<Unmapped[]>([]);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const load = useCallback(async () => {
     if (!isSupabaseConfigured) return;
-    await Promise.all([api("connection"), api("overview"), api("items")]).then(([conn, ov, it]) => {
+    await Promise.all([api("connection"), api("overview"), api("items"), api("mapping")]).then(([conn, ov, it, mp]) => {
       setMessage("");
       setConfigured(conn.configured);
       setAccounts(conn.accounts || []);
       setOverview(ov);
       setListings(it.listings || []);
+      setUnmapped(mp.unmapped || []);
       if (new URLSearchParams(location.search).get("shopee_return") === "failed") setMessage("Otorisasi belum berhasil. Hubungkan kembali toko sandbox.");
     }, (e: unknown) => {
       setMessage(e instanceof Error ? e.message : "Gagal memuat data marketplace.");
@@ -86,6 +92,17 @@ export default function MarketplacePanel() {
       setMessage(`Impor selesai: ${result.imported} produk tersimpan.`);
       await load();
     } catch (e) { setMessage(e instanceof Error ? e.message : "Impor produk gagal."); }
+    finally { setPending(false); }
+  }
+
+  async function mapAction(listingId: string, inventoryId: string, action: "confirm" | "reject", confidence: number) {
+    setPending(true);
+    setMessage("");
+    try {
+      await api("mapping", "POST", { listing_id: listingId, inventory_id: inventoryId, action, confidence });
+      setMessage(action === "confirm" ? "Pemetaan dikonfirmasi." : "Pemetaan ditolak.");
+      await load();
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Gagal menyimpan pemetaan."); }
     finally { setPending(false); }
   }
 
@@ -150,6 +167,41 @@ export default function MarketplacePanel() {
               </tr>)}
             </tbody>
           </table>
+        </div>
+      </>}
+
+      {configured && unmapped.length > 0 && <>
+        <h3 className="mt-6 font-semibold">Pemetaan Produk ({unmapped.length})</h3>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Skor kemiripan dihitung dari data nyata; konfirmasi owner diperlukan sebelum sinkronisasi otomatis.</p>
+        <div className="mt-3 space-y-4">
+          {unmapped.map(({ listing, candidates }) => (
+            <div key={listing.id} className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="font-semibold">{listing.item_name || "—"}</p>
+                  <p className="font-mono text-xs text-slate-500">Item {listing.item_id}{listing.item_sku ? " · " + listing.item_sku : ""}</p>
+                  <p className="text-sm">{rupiah(listing.price, null)}</p>
+                </div>
+              </div>
+              {candidates.length ? (
+                <div className="mt-3 space-y-2">
+                  {candidates.map((c) => (
+                    <div key={c.inventory.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
+                      <div>
+                        <p className="text-sm font-semibold">{c.inventory.name || "—"}</p>
+                        <p className="text-xs text-slate-500">{rupiah(c.inventory.price, null)} · skor {Math.round(c.confidence * 100)}%</p>
+                        <p className="text-xs text-slate-400">{c.signals.map((s) => `${s.name} ${Math.round(s.score * 100)}%`).join(" · ")}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button type="button" className={button} disabled={pending} onClick={() => void mapAction(listing.id, c.inventory.id, "confirm", c.confidence)}>Konfirmasi</button>
+                        <button type="button" className={ghost} disabled={pending} onClick={() => void mapAction(listing.id, c.inventory.id, "reject", c.confidence)}>Tolak</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="mt-2 text-sm text-slate-500">Tidak ada kandidat inventory yang cocok.</p>}
+            </div>
+          ))}
         </div>
       </>}
 
