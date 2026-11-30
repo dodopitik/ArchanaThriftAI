@@ -4,9 +4,15 @@ import { useCallback, useEffect, useState } from "react";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 
 type Account = { id: string; shop_id: string; shop_name: string | null; health: string; checked_at: string | null };
+type Listing = { id: string; account_id: string; item_id: string; item_name: string | null; item_sku: string | null;
+  item_status: string; price: number | null; currency: string | null; stock: number | null; synced_at: string };
+type Overview = { connectedStores: number; healthyStores: number; totalListings: number; activeListings: number;
+  inactiveListings: number; unmappedProducts: number; apiLogCount: number; lastSyncAt: string | null; revenue: null; fees: null };
+
 const labels: Record<string, string> = { authorized: "Menunggu pemeriksaan", healthy: "Terhubung", permission: "Izin ditolak",
   limited: "Batas API tercapai", unavailable: "Layanan belum tersedia", authorization: "Perlu otorisasi ulang", invalid_response: "Respons API tidak valid" };
 const button = "rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900";
+const ghost = "rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50 dark:border-slate-600 dark:text-slate-200";
 
 async function api(path: string, method = "GET", body?: object) {
   const session = await getSupabaseClient()?.auth.getSession();
@@ -20,20 +26,39 @@ async function api(path: string, method = "GET", body?: object) {
   return data;
 }
 
+function rupiah(value: number | null, currency: string | null) {
+  if (value === null) return "—";
+  try { return new Intl.NumberFormat("id-ID", { style: "currency", currency: currency || "IDR", maximumFractionDigits: 0 }).format(value); }
+  catch { return String(value); }
+}
+
+function Metric({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">{value}</p>
+    </div>
+  );
+}
+
 export default function MarketplacePanel() {
   const [configured, setConfigured] = useState<boolean | null>(isSupabaseConfigured ? null : false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [overview, setOverview] = useState<Overview | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const load = useCallback(async () => {
     if (!isSupabaseConfigured) return;
-    await api("connection").then((result) => {
+    await Promise.all([api("connection"), api("overview"), api("items")]).then(([conn, ov, it]) => {
       setMessage("");
-      setConfigured(result.configured);
-      setAccounts(result.accounts || []);
+      setConfigured(conn.configured);
+      setAccounts(conn.accounts || []);
+      setOverview(ov);
+      setListings(it.listings || []);
       if (new URLSearchParams(location.search).get("shopee_return") === "failed") setMessage("Otorisasi belum berhasil. Hubungkan kembali toko sandbox.");
     }, (e: unknown) => {
-      setMessage(e instanceof Error ? e.message : "Gagal memuat toko.");
+      setMessage(e instanceof Error ? e.message : "Gagal memuat data marketplace.");
     });
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -52,23 +77,82 @@ export default function MarketplacePanel() {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Gagal memproses permintaan."); }
     finally { setPending(false); }
   }
+
+  async function importProducts(id: string) {
+    setPending(true);
+    setMessage("");
+    try {
+      const result = await api("items", "POST", { id });
+      setMessage(`Impor selesai: ${result.imported} produk tersimpan.`);
+      await load();
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Impor produk gagal."); }
+    finally { setPending(false); }
+  }
+
+  const firstAccountId = accounts[0]?.id;
   return (
     <section className="rounded-2xl bg-white p-5 shadow-sm dark:bg-slate-900">
       <h2 className="text-xl font-bold">Marketplace</h2>
-      <h3 className="mt-5 font-semibold">Toko Shopee Sandbox</h3>
+
+      <h3 className="mt-5 font-semibold">Ringkasan</h3>
+      {overview ? (
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <Metric label="Toko terhubung" value={overview.connectedStores} />
+          <Metric label="Listing" value={overview.totalListings} />
+          <Metric label="Listing aktif" value={overview.activeListings} />
+          <Metric label="Listing nonaktif" value={overview.inactiveListings} />
+          <Metric label="Belum dipetakan" value={overview.unmappedProducts} />
+        </div>
+      ) : configured && <p role="status" className="mt-2 text-sm">Memuat ringkasan…</p>}
+      {overview?.lastSyncAt && (
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          Sinkronisasi produk terakhir {new Date(overview.lastSyncAt).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB
+        </p>
+      )}
+
+      <h3 className="mt-6 font-semibold">Toko Shopee Sandbox</h3>
       {configured === false && <p className="mt-2 text-sm">Belum dikonfigurasi. Koneksi toko memerlukan Supabase staging dan kredensial sandbox.</p>}
       {configured === null && !message && <p role="status" className="mt-2 text-sm">Memuat koneksi…</p>}
       {configured && <>
         <p className="my-3 text-sm">{accounts.length ? `${accounts.length} akun terotorisasi` : "Belum ada toko yang diotorisasi."}</p>
-        {accounts.map(a => <div key={a.id} className="my-3 flex flex-wrap items-center justify-between gap-3 border-t py-3">
+        {accounts.map(a => <div key={a.id} className="my-3 flex flex-wrap items-center justify-between gap-3 border-t py-3 dark:border-slate-700">
           <div><p className="font-semibold">{a.shop_name || "Toko " + a.shop_id}</p>
             <p className="text-sm">{labels[a.health] || a.health}</p>
             {a.checked_at && <p className="text-sm">Pemeriksaan terakhir {new Date(a.checked_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })} WIB</p>}
           </div>
-          <button type="button" className={button} disabled={pending} onClick={() => void act(a.id)}>Periksa koneksi</button>
+          <div className="flex gap-2">
+            <button type="button" className={ghost} disabled={pending} onClick={() => void importProducts(a.id)}>Impor produk</button>
+            <button type="button" className={button} disabled={pending} onClick={() => void act(a.id)}>Periksa koneksi</button>
+          </div>
         </div>)}
         <button type="button" className={button} disabled={pending} onClick={() => void act()}>Hubungkan toko sandbox</button>
       </>}
+
+      {configured && listings.length > 0 && <>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-semibold">Produk Shopee ({listings.length})</h3>
+          {firstAccountId && <button type="button" className={ghost} disabled={pending} onClick={() => void importProducts(firstAccountId)}>Segarkan produk</button>}
+        </div>
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead><tr className="border-b dark:border-slate-700">
+              <th className="py-2 pr-3">ID</th><th className="py-2 pr-3">Judul</th><th className="py-2 pr-3">SKU</th>
+              <th className="py-2 pr-3">Harga</th><th className="py-2 pr-3">Stok</th><th className="py-2 pr-3">Status</th>
+            </tr></thead>
+            <tbody>
+              {listings.map(l => <tr key={l.id} className="border-b last:border-0 dark:border-slate-700">
+                <td className="py-2 pr-3 font-mono text-xs">{l.item_id}</td>
+                <td className="py-2 pr-3">{l.item_name || "—"}</td>
+                <td className="py-2 pr-3 font-mono text-xs">{l.item_sku || "—"}</td>
+                <td className="py-2 pr-3">{rupiah(l.price, l.currency)}</td>
+                <td className="py-2 pr-3">{l.stock ?? "—"}</td>
+                <td className="py-2 pr-3">{l.item_status}</td>
+              </tr>)}
+            </tbody>
+          </table>
+        </div>
+      </>}
+
       {message && <p role="alert" className="mt-3 text-sm text-amber-800 dark:text-amber-300">{message}</p>}
     </section>
   );

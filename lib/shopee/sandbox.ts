@@ -5,6 +5,9 @@ const AUTHORIZE = "https://open.sandbox.test-stable.shopee.com/auth";
 const EXCHANGE = "/api/v2/auth/token/get";
 const REFRESH = "/api/v2/auth/access_token/get";
 const SHOP = "/api/v2/shop/get_shop_info";
+const ITEM_LIST = "/api/v2/product/get_item_list";
+const ITEM_BASE = "/api/v2/product/get_item_base_info";
+const ITEMS_PAGE_MAX = 100;
 
 export function sandboxConfig(env: NodeJS.Dict<string> = process.env) {
   const id = Number(env.SHOPEE_PARTNER_ID);
@@ -103,6 +106,56 @@ export function sandboxClient(config: Config, send: typeof fetch = fetch) {
       const result = await call(SHOP, undefined, access, shop);
       if (typeof result.shop_name !== "string" || !result.shop_name) throw new ShopeeFailure("invalid_response");
       return result.shop_name as string;
+    },
+    async items(shop: string, access: string) {
+      if (!validShop(shop)) throw new ShopeeFailure("authorization");
+      const ids: number[] = [];
+      for (let offset = 0, guard = 0; guard < ITEMS_PAGE_MAX; guard++) {
+        const list = await call(`${ITEM_LIST}?${new URLSearchParams({ offset: String(offset), page_size: "50", item_status: "NORMAL" })}`, undefined, access, shop);
+        const response = list.response;
+        if (!response || typeof response !== "object" || !Array.isArray(response.item)) throw new ShopeeFailure("invalid_response");
+        const page = response.item as Array<Record<string, unknown>>;
+        for (const entry of page) {
+          const id = Number(entry.item_id);
+          if (!Number.isSafeInteger(id) || id < 1) throw new ShopeeFailure("invalid_response");
+          ids.push(id);
+        }
+        if (response.has_next_page !== true || !page.length || ids.length >= 2000) break;
+        offset += page.length;
+      }
+      const details: Array<{ item_id: string; item_name: string | null; item_sku: string | null; item_status: string; price: number | null; currency: string | null; stock: number | null }> = [];
+      for (let index = 0; index < ids.length; index += 50) {
+        const chunk = ids.slice(index, index + 50);
+        const base = await call(`${ITEM_BASE}?${new URLSearchParams({ item_id_list: chunk.join(",") })}`, undefined, access, shop);
+        const response = base.response;
+        if (!response || typeof response !== "object" || !Array.isArray(response.item_list)) throw new ShopeeFailure("invalid_response");
+        type Item = {
+          item_id: unknown; item_name: unknown; item_sku: unknown; item_status: unknown;
+          price_info: unknown; stock_info: unknown; stock_info_v2: unknown;
+        };
+        for (const item of response.item_list as Item[]) {
+          const id = Number(item.item_id);
+          if (!Number.isSafeInteger(id) || id < 1) throw new ShopeeFailure("invalid_response");
+          const priceInfo = Array.isArray(item.price_info) ? item.price_info[0] : (item.price_info as Record<string, unknown> | undefined);
+          const stockInfo = item.stock_info as Record<string, unknown> | undefined;
+          const stockV2 = item.stock_info_v2 as Record<string, unknown> | undefined;
+          const v2Summary = stockV2 && Array.isArray(stockV2.summary) ? stockV2.summary[0] : undefined;
+          const price = Number(priceInfo?.current_price);
+          const v2Stock = v2Summary ? (v2Summary as Record<string, unknown>).total_available_stock : undefined;
+          const stock = Number(v2Stock ?? stockInfo?.current_stock);
+          const currency = priceInfo && typeof priceInfo.currency === "string" ? priceInfo.currency : null;
+          details.push({
+            item_id: String(id),
+            item_name: typeof item.item_name === "string" ? item.item_name : null,
+            item_sku: typeof item.item_sku === "string" ? item.item_sku : null,
+            item_status: typeof item.item_status === "string" ? item.item_status : "NORMAL",
+            price: Number.isFinite(price) ? price : null,
+            currency,
+            stock: Number.isFinite(stock) ? stock : null,
+          });
+        }
+      }
+      return details;
     },
   };
 }

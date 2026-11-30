@@ -19,3 +19,7 @@ Klien HMAC, pertukaran code, refresh dengan penguncian, penyimpanan token terenk
 ## Prasyarat lingkungan
 
 Supabase staging harus memiliki origin dan kunci sendiri. Untuk Shopee gunakan Test Partner ID 1256513, Test Partner Key, toko uji, kunci enkripsi khusus staging dan URL callback HTTPS staging yang telah didaftarkan. Redirect dalam brief mengarah ke domain produksi. Untuk Hermes dibutuhkan VPS, gateway privat, model dan token server-to-server. Status operasional integrasi tersebut belum teruji.
+
+## P2 · Marketplace overview dan impor produk
+
+Tabel `marketplace_listings` menyimpan snapshot katalog Shopee per akun sandbox. Klien `get_item_list` dan `get_item_base_info` dipanggil dengan paginasi, batas 100 halaman dan validasi respons. Route `api/shopee/overview` mengagregasi metrik nyata (toko, listing aktif/nonaktif, jumlah belum dipetakan, log API, waktu sinkronisasi terakhir) dari database. Route `api/shopee/items` menampilkan snapshot dan mengimpor katalog dari akun sandbox terotorisasi; refresh token memakai penguncian yang sama dengan pemeriksaan koneksi. Panel Marketplace kini menampilkan kartu ringkasan, tombol Impor produk per toko dan tabel produk hasil impor. Metrik pendapatan dan biaya marketplace masih kosong dan ditandai `null` hingga modul order/settlement diaktifkan. Migrasi `202612010002_shopee_products.sql` bersifat aditif. Verifikasi permission produk/order sandbox nyata, import dari toko uji dan impor internasional masih menunggu lingkungan staging.
