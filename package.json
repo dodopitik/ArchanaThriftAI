@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit --incremental false",
-    "test": "tsx scripts/stock-report.test.ts && tsx --test scripts/backup/*.test.ts",
+    "test": "tsx scripts/stock-report.test.ts && tsx --test scripts/backup/*.test.ts scripts/workspace-records.test.ts",
     "backup": "tsx scripts/backup/business-backup.ts"
   },
   "dependencies": {

@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { readWorkspaceRecords } from "@/lib/workspace-records";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabasePublishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -42,11 +43,7 @@ export async function GET(request: Request) {
   const { error: authError, workspaceUserId, adminClient } = await getWorkspace(request);
   if (authError || !workspaceUserId || !adminClient) return jsonError(authError || "Unauthorized", 401);
 
-  const { data, error } = await adminClient
-    .from("expenses")
-    .select("*")
-    .eq("user_id", workspaceUserId)
-    .order("expense_date", { ascending: false });
+  const { data, error } = await readWorkspaceRecords(adminClient, workspaceUserId, "expenses");
 
   if (error) return jsonError(error.message);
 

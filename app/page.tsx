@@ -541,11 +541,6 @@ function escapeHtml(value: string) {
 /** Konversi input login: kalau tidak ada @ → anggap username */
 const USERNAME_EMAIL_SUFFIX = "@archanacaps.internal";
 
-function resolveLoginEmail(input: string): { isUsername: boolean } {
-  const trimmed = input.trim();
-  return { isUsername: !trimmed.includes("@") && trimmed.length > 0 };
-}
-
 function getAuthErrorMessage(message: string) {
   const normalized = message.toLowerCase();
 
@@ -1441,8 +1436,6 @@ export default function ThriftHatInventoryApp() {
       salesByDate.set(hat.soldAt, { revenue: current.revenue + (hat.soldPrice || 0), count: current.count + 1 });
     });
 
-    const today = toDateInputValue(new Date());
-
     if (chartPeriod === "daily") {
       // Harian: setiap jam (0-23) untuk hari yang dipilih
       // Karena soldAt hanya simpan tanggal (tanpa jam), kita tampilkan per item dalam hari itu
@@ -1589,8 +1582,10 @@ export default function ThriftHatInventoryApp() {
     });
     const result = await response.json();
 
-    if (!response.ok) return;
-
+    if (!response.ok) {
+      setDbMessage(`Gagal memuat pengeluaran: ${result.error || "Server error"}`);
+      return;
+    }
     setExpenses((result.expenses || []).map((row: DbExpense) => mapDbExpense(row)));
   }, [supabase]);
 

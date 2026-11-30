@@ -1,4 +1,5 @@
 import { getWorkspace, jsonError, isOwner, parseStockQuantity, extractStoragePath, STORAGE_BUCKET } from "@/lib/supabase-admin";
+import { readWorkspaceRecords } from "@/lib/workspace-records";
 
 type HatPayload = {
   code?: unknown;
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
   const { error: authError, workspaceUserId, adminClient } = await getWorkspace(request);
   if (authError || !workspaceUserId || !adminClient) return jsonError(authError || "Unauthorized", 401);
 
-  const { data, error } = await adminClient.from("hats").select("*").eq("user_id", workspaceUserId).order("created_at", { ascending: false });
+  const { data, error } = await readWorkspaceRecords(adminClient, workspaceUserId, "hats");
   if (error) return jsonError(error.message);
 
   return Response.json({ hats: data || [] });
