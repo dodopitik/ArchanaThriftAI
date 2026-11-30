@@ -47,9 +47,10 @@ import {
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 import { createStockReport } from "@/lib/stock-report";
 import MarketplacePanel from "./marketplace-panel";
+import ApprovalsPanel from "./approvals-panel";
 
 type HatStatus = "AVAILABLE" | "SOLD";
-type ViewKey = "dashboard" | "add" | "stock" | "users" | "reports" | "finance" | "config" | "marketplace";
+type ViewKey = "dashboard" | "add" | "stock" | "users" | "reports" | "finance" | "config" | "marketplace" | "approvals";
 type StockView = "list" | "grid2" | "grid4";
 type ManagedUserStatus = "ACTIVE" | "INACTIVE";
 
@@ -3181,6 +3182,7 @@ export default function ThriftHatInventoryApp() {
     { key: "add", label: "Topi Masuk", icon: PackagePlus },
     { key: "stock", label: "Stok", icon: Boxes },
     { key: "marketplace", label: "Marketplace", icon: Tag },
+    { key: "approvals", label: "Approvals", icon: ShieldCheck },
     { key: "finance", label: "Keuangan", icon: Landmark },
     ...(canManageUserMenu ? [{ key: "users" as ViewKey, label: "User", icon: Users }] : []),
     { key: "reports", label: "Laporan", icon: BarChart3 },
@@ -3369,6 +3371,7 @@ export default function ThriftHatInventoryApp() {
           )}
 
           {activeView === "marketplace" && <MarketplacePanel />}
+          {activeView === "approvals" && <ApprovalsPanel />}
           {activeView === "add" && (
             <Panel className="p-4 sm:p-5">
               <SectionHeader icon={ImagePlus} title="Catat Topi Masuk" description="Tambahkan satu item atau paste daftar item secara massal." />
