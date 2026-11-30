@@ -15,6 +15,12 @@ type Unmapped = { listing: { id: string; item_id: string; item_name: string | nu
 type OrderItem = { item_id: string | null; item_name: string | null; model_sku: string | null; quantity: number; price: number | null };
 type Order = { id: string; order_sn: string; order_status: string | null; total_amount: number | null;
   currency: string | null; buyer_username: string | null; pay_time: string | null; synced_at: string; items: OrderItem[] };
+type Analytics = {
+  sales: { unitsSold: number; revenue: number; costOfGoodsSold: number; grossProfit: number; availableUnits: number; inventoryValue: number };
+  expenses: { total: number; count: number };
+  profit: { gross: number; net: number };
+  marketplace: { orders: number; revenue: number; fees: null; comparison: { legacyRevenue: number; marketplaceRevenue: number } };
+};
 
 const labels: Record<string, string> = { authorized: "Menunggu pemeriksaan", healthy: "Terhubung", permission: "Izin ditolak",
   limited: "Batas API tercapai", unavailable: "Layanan belum tersedia", authorization: "Perlu otorisasi ulang", invalid_response: "Respons API tidak valid" };
@@ -55,11 +61,12 @@ export default function MarketplacePanel() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [unmapped, setUnmapped] = useState<Unmapped[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   const load = useCallback(async () => {
     if (!isSupabaseConfigured) return;
-    await Promise.all([api("connection"), api("overview"), api("items"), api("mapping"), api("orders")]).then(([conn, ov, it, mp, ord]) => {
+    await Promise.all([api("connection"), api("overview"), api("items"), api("mapping"), api("orders"), api("analytics")]).then(([conn, ov, it, mp, ord, an]) => {
       setMessage("");
       setConfigured(conn.configured);
       setAccounts(conn.accounts || []);
@@ -67,6 +74,7 @@ export default function MarketplacePanel() {
       setListings(it.listings || []);
       setUnmapped(mp.unmapped || []);
       setOrders(ord.orders || []);
+      setAnalytics(an);
       if (new URLSearchParams(location.search).get("shopee_return") === "failed") setMessage("Otorisasi belum berhasil. Hubungkan kembali toko sandbox.");
     }, (e: unknown) => {
       setMessage(e instanceof Error ? e.message : "Gagal memuat data marketplace.");
@@ -242,6 +250,24 @@ export default function MarketplacePanel() {
             </tbody>
           </table>
         </div>
+      </>}
+
+      {analytics && <>
+        <h3 className="mt-6 font-semibold">Analitik Keuangan</h3>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Perbandingan penjualan legacy dan marketplace berdasarkan data nyata; biaya Shopee tetap kosong sampai modul settlement aktif.</p>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          <Metric label="Unit terjual" value={analytics.sales.unitsSold} />
+          <Metric label="Pendapatan legacy" value={rupiah(analytics.sales.revenue, "IDR")} />
+          <Metric label="HPP terjual" value={rupiah(analytics.sales.costOfGoodsSold, "IDR")} />
+          <Metric label="Laba kotor" value={rupiah(analytics.sales.grossProfit, "IDR")} />
+          <Metric label="Pengeluaran" value={rupiah(analytics.expenses.total, "IDR")} />
+          <Metric label="Laba bersih" value={rupiah(analytics.profit.net, "IDR")} />
+          <Metric label="Order marketplace" value={analytics.marketplace.orders} />
+          <Metric label="Pendapatan marketplace" value={rupiah(analytics.marketplace.revenue, "IDR")} />
+        </div>
+        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          Perbandingan: legacy {rupiah(analytics.marketplace.comparison.legacyRevenue, "IDR")} · marketplace {rupiah(analytics.marketplace.comparison.marketplaceRevenue, "IDR")}
+        </p>
       </>}
 
       {message && <p role="alert" className="mt-3 text-sm text-amber-800 dark:text-amber-300">{message}</p>}

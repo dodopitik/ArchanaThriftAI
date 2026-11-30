@@ -72,7 +72,7 @@ test("order import ingests parent and items atomically and is idempotent", async
   assert.deepEqual(await first.json(), { imported: 1 });
   assert.equal(rpcCalls, 1, "single atomic ingest per order");
   assert.equal(ingested[0].p_order_sn, "SN1001");
-  assert.equal(ingested[0].p_items.length, 2, "parent and items travel together in one transaction");
+  assert.equal((ingested[0].p_items as unknown[]).length, 2, "parent and items travel together in one transaction");
   const second = await run();
   assert.equal(second.status, 200);
   assert.equal((await second.json()).imported, 1, "re-import re-upserts the same order_sn without duplicating");
